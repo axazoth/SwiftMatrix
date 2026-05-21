@@ -1,0 +1,4 @@
+{
+  "info" : { "author" : "xcode", "version" : 1 },
+  "images" : [ { "idiom" : "tv", "scale" : "1x", "filename" : "Middle.png" } ]
+}
