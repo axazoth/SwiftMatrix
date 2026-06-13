@@ -1,5 +1,9 @@
 # Third-Party Notices
 
+SwiftMatrix is Copyright © 2026 Steven Berstler <axazoth@gmail.com>, and is
+distributed under the BSD 3-Clause License (see `LICENSE` at the repository
+root).
+
 SwiftMatrix incorporates code and assets from the following third-party projects.
 Their original license notices are reproduced below.
 

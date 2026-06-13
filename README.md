@@ -29,8 +29,7 @@ platform-neutral rendering pipeline (model, glyph atlas, renderer).
 │   ├── tvOS/                      # tvOS app target
 │   └── UIKitShared/               # UIColor bridging + MatrixUIView (iOS + tvOS)
 ├── LICENSE                        # BSD 3-Clause (inherited from upstream)
-├── THIRD_PARTY_NOTICES.md         # Upstream license attributions
-└── ARCHITECTURE.md                # Design rationale (layering, coord systems, gotchas)
+└── THIRD_PARTY_NOTICES.md         # Upstream license attributions
 ```
 
 ## Documentation map
@@ -38,7 +37,6 @@ platform-neutral rendering pipeline (model, glyph atlas, renderer).
 | If you want to know… | Read… |
 |---|---|
 | What this is and how to build it | This file (`README.md`) |
-| Why the code is organized this way | [`ARCHITECTURE.md`](ARCHITECTURE.md) |
 | Who owns which third-party code | [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) |
 
 ## Building

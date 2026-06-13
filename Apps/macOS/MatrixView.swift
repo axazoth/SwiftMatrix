@@ -21,12 +21,12 @@ class MatrixView: NSView {
     private var renderer: MatrixRenderer
 
     override init(frame frameRect: NSRect) {
-        self.renderer = MatrixView.makeRenderer(from: settings)
+        self.renderer = MatrixView.makeRenderer(from: settings, rollRandom: true)
         super.init(frame: frameRect)
     }
 
     required init?(coder: NSCoder) {
-        self.renderer = MatrixView.makeRenderer(from: settings)
+        self.renderer = MatrixView.makeRenderer(from: settings, rollRandom: true)
         super.init(coder: coder)
     }
 
@@ -60,15 +60,22 @@ class MatrixView: NSView {
             applyWindowLevel()
             // Permanent transparent title bar: rain extends edge-to-edge,
             // title text is suppressed, traffic lights fade in on hover
-            // (`updateTrafficLightsVisibility`). This replaces the older
+            // (`mouseEntered`/`mouseExited`). This replaces the older
             // "Hide Title Bar" right-click toggle.
-            window.styleMask.insert(.fullSizeContentView)
+            //
+            // `.fullSizeContentView` is declared in the storyboard, NOT
+            // inserted here: flipping it on after the window exists makes
+            // AppKit re-add the content view *above* NSTitlebarContainerView,
+            // which buries the traffic lights under the rain — they render
+            // beneath an opaque view and every click falls through to the
+            // drag handler. Set at window creation, the titlebar container
+            // stays on top and the buttons stay clickable.
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             setTrafficLightsVisible(false, animated: false)
             applyMinimizeButtonState()
             applyWindowTransparency()
-            renderer.startTicking { [weak self] in self?.setNeedsDisplay(self?.bounds ?? .zero) }
+            updateRenderingActive()
             NotificationCenter.default.addObserver(
                 self,
                 selector: #selector(settingsDidChange(_:)),
@@ -79,11 +86,73 @@ class MatrixView: NSView {
                 selector: #selector(debugKnobsDidChange(_:)),
                 name: .devDebugSettingsDidChange,
                 object: nil)
+            NotificationCenter.default.addObserver(
+                self,
+                selector: #selector(occlusionStateChanged(_:)),
+                name: NSWindow.didChangeOcclusionStateNotification,
+                object: window)
+            applyLaunchModeOverrideIfNeeded()
         } else {
             renderer.stop()
             NotificationCenter.default.removeObserver(self, name: .matrixSettingsDidChange, object: nil)
             NotificationCenter.default.removeObserver(self, name: .devDebugSettingsDidChange, object: nil)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: nil)
         }
+    }
+
+    // MARK: - Render-loop lifecycle
+
+    /// Single gate for the tick timer: run only while some part of the
+    /// window is actually on screen. Occlusion covers every invisible
+    /// state — Hide SwiftMatrix (`orderOut`/`NSApp.hide`), miniaturization,
+    /// and a Desktop Mode window fully covered by other windows — so the
+    /// simulation (and, in Desktop Mode, the full draw pass) stops costing
+    /// CPU the moment nobody can see it.
+    private func updateRenderingActive() {
+        renderer.stop()
+        guard let window, window.occlusionState.contains(.visible) else { return }
+        renderer.startTicking { [weak self] in self?.setNeedsDisplay(self?.bounds ?? .zero) }
+        setNeedsDisplay(bounds)
+    }
+
+    @objc private func occlusionStateChanged(_ note: Notification) {
+        updateRenderingActive()
+    }
+
+    /// With `.fullSizeContentView`, this view overlaps the titlebar region,
+    /// so sibling z-order in the frame view decides what's visible and
+    /// clickable. Two siblings matter, and the rain content view must land
+    /// *between* them (bottom → top):
+    ///
+    ///     NSVisualEffectView (backdrop)  <  MatrixView (rain)  <  NSTitlebarContainerView
+    ///
+    /// - **Below the titlebar container**: the hover-reveal traffic lights
+    ///   live in that container; if the rain sits above it the buttons are
+    ///   buried (they fade in invisibly and every click falls through to the
+    ///   drag handler).
+    /// - **Above the backdrop**: mutating the window background makes AppKit
+    ///   (re)insert a backdrop `NSVisualEffectView`. On macOS 26 that view is
+    ///   *full-window* sized, so sinking the rain to the absolute bottom puts
+    ///   it behind an opaque grey material — the whole window renders grey.
+    ///
+    /// `sortSubviews` reorders siblings in place (no remove/re-add, so layout
+    /// constraints survive). Re-run after every window-background mutation.
+    private func sinkContentViewBelowTitlebar() {
+        guard let window,
+              let content = window.contentView,
+              let frameView = content.superview else { return }
+        frameView.sortSubviews({ a, b, ctx in
+            let content = Unmanaged<NSView>.fromOpaque(ctx!).takeUnretainedValue()
+            // Higher rank = higher in z-order (drawn later, on top).
+            func rank(_ v: NSView) -> Int {
+                if v === content { return 1 }
+                if String(describing: type(of: v)) == "NSTitlebarContainerView" { return 2 }
+                return 0   // backdrop material + any other siblings stay at the bottom
+            }
+            let ra = rank(a), rb = rank(b)
+            if ra == rb { return .orderedSame }
+            return ra < rb ? .orderedAscending : .orderedDescending
+        }, context: Unmanaged.passUnretained(content).toOpaque())
     }
 
     // MARK: - Hover-to-reveal traffic lights
@@ -107,6 +176,10 @@ class MatrixView: NSView {
     }
 
     override func mouseEntered(with event: NSEvent) {
+        // Re-assert the z-order right before revealing the buttons: AppKit
+        // rebuilds the frame view's children on some window mutations, and
+        // a stale order leaves the lights invisible and unclickable.
+        sinkContentViewBelowTitlebar()
         setTrafficLightsVisible(true, animated: true)
     }
 
@@ -137,10 +210,24 @@ class MatrixView: NSView {
 
     @objc private func settingsDidChange(_ note: Notification) {
         guard let updated = note.object as? MatrixSettingsModel else { return }
+        // Rebuilding the renderer means a fresh GlyphAtlas (PNG decode +
+        // full-bitmap retint + 208 crops) and a visual rain reset, so do it
+        // only when something the atlas/model actually depends on changed.
+        // Opacity and the failure-box flag are live renderer properties —
+        // the continuous opacity slider would otherwise rebuild the atlas
+        // dozens of times per second while dragging.
+        let needsRebuild = updated.resolvedColor != settings.resolvedColor
+            || updated.mode != settings.mode
         settings = updated
-        renderer.stop()
-        renderer = MatrixView.makeRenderer(from: updated)
-        renderer.startTicking { [weak self] in self?.setNeedsDisplay(self?.bounds ?? .zero) }
+        if needsRebuild {
+            renderer.stop()
+            renderer = MatrixView.makeRenderer(from: updated)
+            updateRenderingActive()
+        } else {
+            renderer.failureBoxEnabled = updated.showFailureBox
+            renderer.background = RGBColor(red: 0, green: 0, blue: 0,
+                                           alpha: CGFloat(updated.backgroundOpacity))
+        }
         applyWindowTransparency()
         applyMinimizeButtonState()
         setNeedsDisplay(bounds)
@@ -158,8 +245,7 @@ class MatrixView: NSView {
         // Foundation Timer captures its interval at scheduling time, so an
         // fps change has no effect until the timer is restarted.
         if fpsChanged, window != nil {
-            renderer.stop()
-            renderer.startTicking { [weak self] in self?.setNeedsDisplay(self?.bounds ?? .zero) }
+            updateRenderingActive()
         }
     }
 
@@ -178,6 +264,11 @@ class MatrixView: NSView {
             window.backgroundColor = .clear
             window.hasShadow = false
         }
+        // Mutating the window background makes AppKit rebuild the frame
+        // view's children (the backdrop NSVisualEffectView comes and goes)
+        // and the rebuilt order puts the content view back on top of the
+        // titlebar container. Re-sink after every transparency change.
+        sinkContentViewBelowTitlebar()
     }
 
     // MARK: - Right-click context menu + window controls
@@ -186,14 +277,19 @@ class MatrixView: NSView {
     /// are deliberately not persisted to UserDefaults. The three z-order
     /// modes (`isFloatingOnTop`, `isStaysInBackground`, `isDesktopMode`)
     /// are mutually exclusive — turning one on clears the other two.
-    /// Desktop Mode additionally pins opacity to 0 and snaps the window
-    /// to `screen.frame`; `preDesktopModeOpacity` snapshots the user's
-    /// previous opacity so toggling Desktop Mode off restores it.
+    /// Desktop Mode additionally pins opacity to 0, snaps the window to
+    /// `screen.frame`, and switches the window to a borderless style
+    /// (no titlebar, traffic lights, or rounded corners — those would
+    /// otherwise show through at low opacity, breaking the "animated
+    /// wallpaper" effect). `preDesktopModeOpacity` and
+    /// `preDesktopModeStyleMask` snapshot the user's previous values so
+    /// toggling Desktop Mode off restores them.
     private var isFloatingOnTop = false
     private var isStaysInBackground = false
     private var isDesktopMode = false
     private var isPositionPinned = false
     private var preDesktopModeOpacity: Double?
+    private var preDesktopModeStyleMask: NSWindow.StyleMask?
 
     /// Always-on left-click-and-drag: clicking anywhere on the rain
     /// moves the window. Right-click is routed separately by AppKit and
@@ -282,6 +378,31 @@ class MatrixView: NSView {
         applyWindowLevel()
     }
 
+    /// Automation/test hook. When the `SWIFTMATRIX_LAUNCH_MODE` environment
+    /// variable is set to `desktop`, `background`, or `float`, the dev app
+    /// enters that z-order mode at launch — letting a UI/AX test reach a
+    /// state (notably Desktop Mode's borderless window) that is otherwise
+    /// only reachable through the right-click menu. Env-var gated, so it is
+    /// inert in normal use; intentionally present in every build config
+    /// (including Release) so the same tests can drive shipping builds.
+    /// Unknown or empty values no-op.
+    private func applyLaunchModeOverrideIfNeeded() {
+        guard let raw = ProcessInfo.processInfo.environment["SWIFTMATRIX_LAUNCH_MODE"] else { return }
+        let mode = raw.lowercased()
+        // Defer one runloop turn so the window is fully realized and our own
+        // `.matrixSettingsDidChange` observer is live (enterDesktopMode posts
+        // through it to drop opacity and rebuild the renderer).
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            switch mode {
+            case "desktop":    if !self.isDesktopMode { self.toggleDesktopMode(nil) }
+            case "background": if !self.isStaysInBackground { self.toggleStaysInBackground(nil) }
+            case "float":      if !self.isFloatingOnTop { self.toggleFloatOnTop(nil) }
+            default: break
+            }
+        }
+    }
+
     @objc private func toggleDesktopMode(_ sender: Any?) {
         if isDesktopMode {
             exitDesktopModeIfActive()
@@ -301,6 +422,14 @@ class MatrixView: NSView {
         isFloatingOnTop = false
         isStaysInBackground = false
         preDesktopModeOpacity = settings.backgroundOpacity
+        if let window = window {
+            preDesktopModeStyleMask = window.styleMask
+            window.styleMask = [.borderless]
+            // Switching to borderless drops key status; re-assert it so the
+            // active app keeps a valid key window and the menu bar stays
+            // responsive (MatrixWindow.canBecomeKey makes this possible).
+            window.makeKey()
+        }
         var updated = settings
         updated.backgroundOpacity = 0
         // Self-observed: settingsDidChange will update `settings` and
@@ -324,6 +453,14 @@ class MatrixView: NSView {
                                             object: updated)
         }
         preDesktopModeOpacity = nil
+        if let mask = preDesktopModeStyleMask, let window = window {
+            window.styleMask = mask
+            // Restoring the titled mask rebuilds the titlebar container;
+            // re-assert the content-below-titlebar order so the rebuilt
+            // traffic lights stay visible and clickable.
+            sinkContentViewBelowTitlebar()
+        }
+        preDesktopModeStyleMask = nil
     }
 
     /// Maps the three mutually-exclusive z-order modes onto an
@@ -373,8 +510,13 @@ class MatrixView: NSView {
         window.isMovableByWindowBackground = !isPositionPinned
     }
 
-    private static func makeRenderer(from settings: MatrixSettingsModel) -> MatrixRenderer {
-        let r = MatrixRenderer(targetColor: settings.resolvedColor,
+    /// `rollRandom` is true only on the cold-start path (the view's own
+    /// initializers). The live-settings rebuild (`settingsDidChange`) leaves
+    /// it false so dragging a slider in the Settings window doesn't re-roll a
+    /// "Random" tint on every change — the pick stays fixed for the session.
+    private static func makeRenderer(from settings: MatrixSettingsModel,
+                                     rollRandom: Bool = false) -> MatrixRenderer {
+        let r = MatrixRenderer(targetColor: rollRandom ? settings.launchColor() : settings.resolvedColor,
                                encoding: settings.mode.encoding)
         r.failureBoxEnabled = settings.showFailureBox
         // The renderer fills `background` over `bounds` on every frame.

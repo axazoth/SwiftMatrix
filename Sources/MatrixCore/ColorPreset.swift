@@ -50,7 +50,7 @@ public enum ColorPreset: String, CaseIterable, Sendable, Codable {
     /// Human-readable label shown in settings UI.
     public var displayName: String {
         switch self {
-        case .green:  return "Matrix green"
+        case .green:  return "Default green"
         case .amber:  return "Amber"
         case .orange: return "Orange"
         case .cyan:   return "Cyan"

@@ -27,7 +27,7 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES.</string>
+	<string>© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES.</string>
 	<key>NSMainStoryboardFile</key>
 	<string>Main</string>
 	<key>NSPrincipalClass</key>

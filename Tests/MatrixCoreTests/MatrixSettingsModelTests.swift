@@ -44,6 +44,8 @@ final class MatrixSettingsModelTests: XCTestCase {
         XCTAssertEqual(m.backgroundOpacity, 1.0)
         XCTAssertFalse(m.showFailureBox)
         XCTAssertEqual(m.hostPresence, .dock)
+        XCTAssertFalse(m.randomColor)
+        XCTAssertTrue(m.syncRandomAcrossDisplays)
     }
 
     func testDefaultInit_matchesDefaultConstant() {
@@ -126,6 +128,8 @@ final class MatrixSettingsModelTests: XCTestCase {
         XCTAssertEqual(MatrixSettingsModel.Key.backgroundOpacity, "backgroundOpacity")
         XCTAssertEqual(MatrixSettingsModel.Key.showFailureBox,    "showFailureBox")
         XCTAssertEqual(MatrixSettingsModel.Key.hostPresence,      "hostPresence")
+        XCTAssertEqual(MatrixSettingsModel.Key.randomColor,       "randomColor")
+        XCTAssertEqual(MatrixSettingsModel.Key.syncRandomAcrossDisplays, "syncRandomAcrossDisplays")
     }
 
     // MARK: Custom color override
@@ -182,6 +186,17 @@ final class MatrixSettingsModelTests: XCTestCase {
     func testCustomColor_corruptedDataFallsBackToNil() {
         defaults.set(Data([0x00, 0x01, 0x02]), forKey: MatrixSettingsModel.Key.customColor)
         XCTAssertNil(MatrixSettingsModel.load(from: defaults).customColor)
+    }
+
+    func testCustomColor_outOfRangeComponentsAreClampedOnLoad() {
+        // A hand-edited / hostile plist can carry components far outside
+        // [0, 1] (JSON can't encode NaN, but 1e308 and negatives are fair
+        // game). The loader must clamp rather than let them flow into
+        // NSColor / CGColor conversions.
+        let hostile = #"{"red":1e308,"green":-42,"blue":0.5,"alpha":2}"#
+        defaults.set(Data(hostile.utf8), forKey: MatrixSettingsModel.Key.customColor)
+        let loaded = MatrixSettingsModel.load(from: defaults).customColor
+        XCTAssertEqual(loaded, RGBColor(red: 1, green: 0, blue: 0.5, alpha: 1))
     }
 
     // MARK: Background opacity
@@ -270,5 +285,103 @@ final class MatrixSettingsModelTests: XCTestCase {
         // every existing user back to the default on next launch.
         XCTAssertEqual(HostPresence.dock.rawValue,    "dock")
         XCTAssertEqual(HostPresence.menuBar.rawValue, "menuBar")
+    }
+
+    // MARK: Random color (per-launch random preset)
+
+    func testRandomColor_defaultIsFalse() {
+        XCTAssertFalse(MatrixSettingsModel.default.randomColor)
+    }
+
+    func testRandomColor_missingKeyLoadsAsFalse() {
+        XCTAssertFalse(MatrixSettingsModel.load(from: defaults).randomColor)
+    }
+
+    func testRandomColor_userDefaultsRoundTrip() {
+        var m = MatrixSettingsModel()
+        m.randomColor = true
+        m.save(to: defaults)
+        XCTAssertTrue(MatrixSettingsModel.load(from: defaults).randomColor)
+    }
+
+    func testRandomColor_codableRoundTrip() throws {
+        var original = MatrixSettingsModel(mode: .matrix, preset: .green)
+        original.randomColor = true
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(MatrixSettingsModel.self, from: data)
+        XCTAssertTrue(decoded.randomColor)
+        XCTAssertEqual(decoded, original)
+    }
+
+    func testLaunchColor_returnsResolvedColorWhenNotRandom() {
+        let m = MatrixSettingsModel(mode: .matrix, preset: .amber, randomColor: false)
+        XCTAssertEqual(m.launchColor(), m.resolvedColor)
+    }
+
+    func testLaunchColor_whenRandomPicksFromPresetPalette() {
+        // No custom color set → the pool is exactly the preset palette.
+        let m = MatrixSettingsModel(mode: .matrix, preset: .green, randomColor: true)
+        let palette = ColorPreset.allCases.map(\.color)
+        // Sample enough times to exercise the randomness without flaking.
+        for _ in 0..<200 {
+            XCTAssertTrue(palette.contains(m.launchColor()))
+        }
+    }
+
+    func testLaunchColor_whenRandomIncludesCustomColorInPool() {
+        // A custom color, set while random is on, is eligible to be picked.
+        let custom = RGBColor(red: 0.13, green: 0.71, blue: 0.42)
+        let m = MatrixSettingsModel(mode: .matrix, preset: .green,
+                                    customColor: custom, randomColor: true)
+        let pool = ColorPreset.allCases.map(\.color) + [custom]
+        var sawCustom = false
+        for _ in 0..<500 {
+            let c = m.launchColor()
+            XCTAssertTrue(pool.contains(c))
+            if c == custom { sawCustom = true }
+        }
+        // With 9 pool members and 500 draws, missing one is ~vanishingly
+        // unlikely (≈ (8/9)^500). Guards that custom is actually in the pool.
+        XCTAssertTrue(sawCustom)
+    }
+
+    func testLaunchColor_neverPersistsTheRolledChoice() {
+        // Resolving a launch color must not mutate or save anything: preset
+        // and customColor stay put so toggling random off restores them.
+        let m = MatrixSettingsModel(mode: .matrix, preset: .cyan, randomColor: true)
+        m.save(to: defaults)
+        _ = m.launchColor()
+        let reloaded = MatrixSettingsModel.load(from: defaults)
+        XCTAssertEqual(reloaded.preset, .cyan)
+        XCTAssertNil(reloaded.customColor)
+        XCTAssertTrue(reloaded.randomColor)
+    }
+
+    // MARK: Sync random color across displays
+
+    func testSyncRandomAcrossDisplays_defaultIsTrue() {
+        XCTAssertTrue(MatrixSettingsModel.default.syncRandomAcrossDisplays)
+    }
+
+    func testSyncRandomAcrossDisplays_missingKeyLoadsAsTrue() {
+        // Defaults to true, and bool(forKey:) would wrongly read missing as
+        // false — the loader must use the object-presence check.
+        XCTAssertTrue(MatrixSettingsModel.load(from: defaults).syncRandomAcrossDisplays)
+    }
+
+    func testSyncRandomAcrossDisplays_userDefaultsRoundTripsFalse() {
+        var m = MatrixSettingsModel()
+        m.syncRandomAcrossDisplays = false
+        m.save(to: defaults)
+        XCTAssertFalse(MatrixSettingsModel.load(from: defaults).syncRandomAcrossDisplays)
+    }
+
+    func testSyncRandomAcrossDisplays_codableRoundTrip() throws {
+        var original = MatrixSettingsModel()
+        original.syncRandomAcrossDisplays = false
+        let data = try JSONEncoder().encode(original)
+        let decoded = try JSONDecoder().decode(MatrixSettingsModel.self, from: data)
+        XCTAssertFalse(decoded.syncRandomAcrossDisplays)
+        XCTAssertEqual(decoded, original)
     }
 }

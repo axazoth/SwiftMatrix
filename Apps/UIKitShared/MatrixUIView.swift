@@ -23,6 +23,12 @@ import MatrixCore
 public final class MatrixUIView: UIView {
     private var renderer: MatrixRenderer
     private var displayLink: CADisplayLink?
+    /// Timestamp of the last model advance. The display link is allowed to
+    /// fire faster than the simulation rate (displays quantize the frame-
+    /// rate range), so `tick()` gates model steps to 18 Hz — matching the
+    /// macOS/saver cadence instead of running ~33% fast (and hot) at 24 Hz.
+    private var lastModelTick: CFTimeInterval = 0
+    private static let modelTickInterval: CFTimeInterval = 1.0 / 18.0
 
     /// Designated initializer used by the iOS/tvOS root view controllers.
     /// The view sets its own black background and `isOpaque = true` so the
@@ -63,6 +69,7 @@ public final class MatrixUIView: UIView {
 
     private func startDisplayLink() {
         stopDisplayLink()
+        lastModelTick = 0
         let link = CADisplayLink(target: self, selector: #selector(tick))
         // Cap to ~30fps — our MatrixModel ticks at 18fps and a higher rate
         // would just redraw identical frames and waste battery.
@@ -80,7 +87,13 @@ public final class MatrixUIView: UIView {
         displayLink = nil
     }
 
-    @objc private func tick() {
+    @objc private func tick(_ link: CADisplayLink) {
+        // Advance the simulation only when a full 18 Hz interval has
+        // elapsed (with 5% slack so display-link jitter doesn't skip
+        // intervals); callbacks in between would redraw an identical frame
+        // and waste battery.
+        guard link.timestamp - lastModelTick >= MatrixUIView.modelTickInterval * 0.95 else { return }
+        lastModelTick = link.timestamp
         renderer.tickOnce()
         setNeedsDisplay()
     }

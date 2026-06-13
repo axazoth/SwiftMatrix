@@ -32,7 +32,7 @@ final class RootViewController: UIViewController {
         super.viewDidLoad()
         view.backgroundColor = .black
 
-        matrixView = MatrixUIView(targetColor: settings.resolvedColor,
+        matrixView = MatrixUIView(targetColor: settings.launchColor(),
                                   encoding: settings.mode.encoding,
                                   failureBoxEnabled: settings.showFailureBox)
         matrixView.translatesAutoresizingMaskIntoConstraints = false

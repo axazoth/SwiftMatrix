@@ -65,17 +65,25 @@ enum SaverInstaller {
 
     // MARK: - Helpers
 
-    /// Atomically replaces any existing file at `dest`. `ditto` preserves the
-    /// bundle's nested structure, xattrs, and code signature without us having
-    /// to recurse manually.
+    /// Stages a copy of the bundle in the app's temporary directory, then
+    /// swaps it into place with `replaceItemAt`. Unlike a remove-then-copy,
+    /// a previously installed saver is never deleted until its replacement
+    /// is fully staged — a failed copy (disk full, revoked extension) leaves
+    /// the existing install untouched. The Powerbox write extension from the
+    /// NSSavePanel covers `dest`; the staging copy lives in our own sandbox.
     private static func copyBundle(from src: URL, to dest: URL) throws {
         let fm = FileManager.default
+        let stagingDir = fm.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: stagingDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: stagingDir) }
+        let staged = stagingDir.appendingPathComponent(dest.lastPathComponent)
+        try fm.copyItem(at: src, to: staged)
         if fm.fileExists(atPath: dest.path) {
-            try fm.removeItem(at: dest)
+            _ = try fm.replaceItemAt(dest, withItemAt: staged)
+        } else {
+            try fm.moveItem(at: staged, to: dest)
         }
-        // Use NSFileCoordinator-less copy — Powerbox grants the write extension
-        // for the user-picked path, and FileManager.copyItem honors that.
-        try fm.copyItem(at: src, to: dest)
     }
 
     /// Real `~/Library/Screen Savers/` — *not* the sandbox container's

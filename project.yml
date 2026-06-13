@@ -20,7 +20,10 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.9"
     DEVELOPMENT_LANGUAGE: en
-    ENABLE_HARDENED_RUNTIME: YES
+    # ENABLE_HARDENED_RUNTIME is set per-config (see `configs:` below): NO for
+    # local Debug builds so the ad-hoc-signed .app/.saver load without the
+    # hardened-runtime + ad-hoc Gatekeeper rejection; YES for Release, which is
+    # what gets a Developer ID + notarization for distribution.
     SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
     GCC_TREAT_WARNINGS_AS_ERRORS: NO
     # Code signing left to user — flip to Manual once a Team ID is set in Xcode.
@@ -31,6 +34,11 @@ settings:
     # Developer Program enrollment) — `com.local.swiftmatrix` will be
     # rejected by App Store Connect because it isn't a domain you own.
     BUNDLE_ID_PREFIX: com.local.swiftmatrix
+  configs:
+    Debug:
+      ENABLE_HARDENED_RUNTIME: NO
+    Release:
+      ENABLE_HARDENED_RUNTIME: YES
 
 packages:
   MatrixCore:
@@ -73,7 +81,7 @@ targets:
         CFBundleIconName: AppIcon
         LSApplicationCategoryType: public.app-category.entertainment
         LSMinimumSystemVersion: $(MACOSX_DEPLOYMENT_TARGET)
-        NSHumanReadableCopyright: "Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES."
+        NSHumanReadableCopyright: "© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES."
         ITSAppUsesNonExemptEncryption: false
     entitlements:
       path: Apps/macOS/SwiftMatrix.entitlements
@@ -109,6 +117,28 @@ targets:
           - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Resources/SwiftMatrix.saver
 
   # ─────────────────────────────────────────────────────────────────────────
+  # macOS UI tests — drive the dev app through XCUITest to verify AppKit
+  # window behavior (Desktop Mode borderless decoration, right-click Quit)
+  # that unit tests can't reach. Uses the SWIFTMATRIX_LAUNCH_MODE env hook
+  # to enter Desktop Mode at launch.
+  # ─────────────────────────────────────────────────────────────────────────
+  SwiftMatrixUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: Apps/macOSUITests
+    dependencies:
+      - target: SwiftMatrix
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: SwiftMatrix
+        # UI test runners can't load into a hardened-runtime host; the
+        # runner is a local test artifact, never shipped.
+        ENABLE_HARDENED_RUNTIME: NO
+
+  # ─────────────────────────────────────────────────────────────────────────
   # macOS .saver bundle — what users actually install at
   # ~/Library/Screen Savers/SwiftMatrix.saver. Built with .saver wrapper
   # extension; not distributed via the Mac App Store.
@@ -129,7 +159,7 @@ targets:
         # instantiate the saver. @objc(MatrixSaverView) in MatrixSaverView.swift
         # exposes the class under its bare (un-mangled) name.
         NSPrincipalClass: MatrixSaverView
-        NSHumanReadableCopyright: "Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES."
+        NSHumanReadableCopyright: "© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES."
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).saver
@@ -159,7 +189,7 @@ targets:
       path: Apps/iOS/Info.plist
       properties:
         LSApplicationCategoryType: public.app-category.entertainment
-        NSHumanReadableCopyright: "Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES."
+        NSHumanReadableCopyright: "© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES."
         UILaunchStoryboardName: LaunchScreen
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: true
@@ -205,7 +235,7 @@ targets:
       path: Apps/tvOS/Info.plist
       properties:
         LSApplicationCategoryType: public.app-category.entertainment
-        NSHumanReadableCopyright: "Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES."
+        NSHumanReadableCopyright: "© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES."
         ITSAppUsesNonExemptEncryption: false
         UIRequiredDeviceCapabilities:
           - arm64
@@ -236,6 +266,10 @@ schemes:
         SwiftMatrix: all
     run:
       config: Debug
+    test:
+      config: Debug
+      targets:
+        - SwiftMatrixUITests
     archive:
       config: Release
   SwiftMatrixSaver:

@@ -20,8 +20,16 @@ import MatrixCore
 
 final class MatrixSettingsWindowController: NSWindowController {
 
-    /// Sentinel index appended to the color popup after the named presets.
-    private static let customColorPopupIndex = ColorPreset.allCases.count
+    /// Tags for the two non-preset entries in the color popup. The named
+    /// presets occupy popup indices 0..<ColorPreset.allCases.count and are
+    /// dispatched positionally; "Random" and "Custom…" are identified by tag
+    /// so a separator (or any future reordering) can't throw the mapping off
+    /// by one. Raw values are arbitrary, only distinctness matters — and they
+    /// must not collide with the 0-based preset indices.
+    private enum ColorMenuTag: Int {
+        case random = 1000
+        case custom = 1001
+    }
 
     private let modePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let colorPopup = NSPopUpButton(frame: .zero, pullsDown: false)
@@ -30,6 +38,10 @@ final class MatrixSettingsWindowController: NSWindowController {
     private let opacitySlider = NSSlider()
     private let opacityValueLabel = NSTextField(labelWithString: "")
     private let failureBoxCheckbox = NSButton(checkboxWithTitle: "Show SYSTEM FAILURE overlay periodically",
+                                              target: nil, action: nil)
+    // Saver-only: when Random color is active, keep all displays on the same
+    // rolled color. Enabled only while Random is the selected color.
+    private let syncRandomCheckbox = NSButton(checkboxWithTitle: "Sync random color across displays",
                                               target: nil, action: nil)
     // macOS host-window picker. Shown only when onInstallSaver != nil
     // (i.e. from the dev app's Settings… window, not the saver's
@@ -70,6 +82,10 @@ final class MatrixSettingsWindowController: NSWindowController {
     private let boxIntervalLabel        = NSTextField(labelWithString: "")
     private let boxVisibleLabel         = NSTextField(labelWithString: "")
     private var debugSettings = DevDebugSettings.load()
+    /// Snapshot of `debugSettings` at window construction, mirroring
+    /// `originalSettings`: knobs live-preview while dragging and are only
+    /// persisted on OK, so Cancel posts this snapshot to roll back.
+    private var originalDebugSettings = DevDebugSettings.load()
 
     /// Identifies which knob fired the shared `knobChanged(_:)` action.
     /// Sender's `tag` carries the rawValue.
@@ -99,11 +115,15 @@ final class MatrixSettingsWindowController: NSWindowController {
         self.onCommit = onCommit
         self.onInstallSaver = onInstallSaver
         self.showDebugKnobs = showDebugKnobs
-        // Base height (no extras) + 40px when the dev-app "Show in" picker
-        // is shown + 140px when the debug-knob section is on (down from
-        // 280 when 6 knobs were visible — 3 are currently commented out).
-        var height: CGFloat = 260
-        if onInstallSaver != nil { height += 40 }
+        // Two separate `DevDebugSettings.load()` property initializers could
+        // in principle observe different values; pin the snapshot to the
+        // working copy so Cancel always reverts to what the window opened with.
+        self.originalDebugSettings = self.debugSettings
+        // Base height (mode/color/custom-color/failure-box/buttons) + 80px
+        // for the dev-app-only opacity + "Show in" rows + 140px when the
+        // renderer-knob section is on (3 of 6 knobs currently visible).
+        var height: CGFloat = 220
+        if onInstallSaver != nil { height += 80 } else { height += 30 }
         if showDebugKnobs { height += 140 }
         let width: CGFloat = showDebugKnobs ? 520 : 460
         let win = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
@@ -131,7 +151,10 @@ final class MatrixSettingsWindowController: NSWindowController {
 
         ColorPreset.allCases.forEach { colorPopup.addItem(withTitle: $0.displayName) }
         colorPopup.menu?.addItem(NSMenuItem.separator())
+        colorPopup.addItem(withTitle: "Random")
+        colorPopup.lastItem?.tag = ColorMenuTag.random.rawValue
         colorPopup.addItem(withTitle: "Custom…")
+        colorPopup.lastItem?.tag = ColorMenuTag.custom.rawValue
         colorPopup.target = self
         colorPopup.action = #selector(colorChanged(_:))
         let colorRow = NSStackView(views: [NSTextField(labelWithString: "Color:"), colorPopup])
@@ -165,6 +188,9 @@ final class MatrixSettingsWindowController: NSWindowController {
         failureBoxCheckbox.target = self
         failureBoxCheckbox.action = #selector(failureBoxToggled(_:))
 
+        syncRandomCheckbox.target = self
+        syncRandomCheckbox.action = #selector(syncRandomToggled(_:))
+
         HostPresence.allCases.forEach { hostPresencePopup.addItem(withTitle: $0.displayName) }
         hostPresencePopup.target = self
         hostPresencePopup.action = #selector(hostPresenceChanged(_:))
@@ -189,7 +215,20 @@ final class MatrixSettingsWindowController: NSWindowController {
         buttons.spacing = 8
         buttons.distribution = .fill
 
-        var rows: [NSView] = [modeRow, colorRow, colorWellRow, opacityRow, failureBoxCheckbox]
+        var rows: [NSView] = [modeRow, colorRow, colorWellRow]
+        // Sync-random is a multi-display concern → saver only. Sits with the
+        // color controls.
+        if onInstallSaver == nil {
+            rows.append(syncRandomCheckbox)
+        }
+        // Background opacity only does anything where a translucent host
+        // composites the rain over the desktop — the dev app's Desktop Mode.
+        // The saver renders full-screen on an opaque surface, so the knob is a
+        // no-op there; hide it from the configure sheet.
+        if onInstallSaver != nil {
+            rows.append(opacityRow)
+        }
+        rows.append(failureBoxCheckbox)
         // "Show in" picker only applies when the host is a standalone
         // macOS app (the dev app). The saver's configure sheet runs inside
         // legacyScreenSaver.appex where neither Dock nor menu-bar exists.
@@ -201,7 +240,7 @@ final class MatrixSettingsWindowController: NSWindowController {
             separator.boxType = .separator
             rows.append(separator)
 
-            let header = NSTextField(labelWithString: "Debug — renderer knobs (dev app, DEBUG only):")
+            let header = NSTextField(labelWithString: "Renderer tuning:")
             header.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
             rows.append(header)
 
@@ -245,7 +284,7 @@ final class MatrixSettingsWindowController: NSWindowController {
             // boxNote.textColor = .secondaryLabelColor
             // rows.append(boxNote)
 
-            let resetButton = NSButton(title: "Reset debug knobs",
+            let resetButton = NSButton(title: "Reset renderer knobs",
                                        target: self,
                                        action: #selector(resetDebugKnobs(_:)))
             rows.append(resetButton)
@@ -271,8 +310,13 @@ final class MatrixSettingsWindowController: NSWindowController {
     private func loadIntoUI() {
         let modeIdx = MatrixMode.allCases.firstIndex(of: settings.mode) ?? 0
         modePopup.selectItem(at: modeIdx)
-        if let custom = settings.customColor {
-            colorPopup.selectItem(at: Self.customColorPopupIndex)
+        if settings.randomColor {
+            // Random wins over a stored custom/preset; the custom well stays
+            // hidden but `customColor` is retained so it remains in the pool.
+            colorPopup.selectItem(withTag: ColorMenuTag.random.rawValue)
+            colorWellRow.isHidden = true
+        } else if let custom = settings.customColor {
+            colorPopup.selectItem(withTag: ColorMenuTag.custom.rawValue)
             colorWell.color = custom.nsColor
             colorWellRow.isHidden = false
         } else {
@@ -282,6 +326,8 @@ final class MatrixSettingsWindowController: NSWindowController {
             colorWellRow.isHidden = true
         }
         failureBoxCheckbox.state = settings.showFailureBox ? .on : .off
+        syncRandomCheckbox.state = settings.syncRandomAcrossDisplays ? .on : .off
+        updateSyncRandomCheckboxEnabled()
         opacitySlider.doubleValue = settings.backgroundOpacity
         updateOpacityLabel()
         let presenceIdx = HostPresence.allCases.firstIndex(of: settings.hostPresence) ?? 0
@@ -340,7 +386,10 @@ final class MatrixSettingsWindowController: NSWindowController {
         case .boxIntervalTicks: debugSettings.boxIntervalTicks = Int(sender.doubleValue.rounded())
         case .boxVisibleTicks:  debugSettings.boxVisibleTicks  = Int(sender.doubleValue.rounded())
         }
-        debugSettings.save()
+        // Live-preview only — persistence happens once, in `okClicked`,
+        // matching the main model's snapshot/commit pattern. Continuous
+        // sliders would otherwise write six defaults keys per drag tick,
+        // and Cancel couldn't revert what was already saved.
         updateDebugKnobLabels()
         NotificationCenter.default.post(name: .devDebugSettingsDidChange,
                                         object: debugSettings)
@@ -348,7 +397,6 @@ final class MatrixSettingsWindowController: NSWindowController {
 
     @objc private func resetDebugKnobs(_ sender: Any) {
         debugSettings = .defaults
-        DevDebugSettings.clear()
         loadDebugKnobsIntoUI()
         NotificationCenter.default.post(name: .devDebugSettingsDidChange,
                                         object: debugSettings)
@@ -378,6 +426,16 @@ final class MatrixSettingsWindowController: NSWindowController {
         settings.showFailureBox = (sender.state == .on)
     }
 
+    @objc private func syncRandomToggled(_ sender: NSButton) {
+        settings.syncRandomAcrossDisplays = (sender.state == .on)
+    }
+
+    /// The "Sync random color across displays" toggle only does anything when
+    /// Random is the active color, so grey it out otherwise.
+    private func updateSyncRandomCheckboxEnabled() {
+        syncRandomCheckbox.isEnabled = settings.randomColor
+    }
+
     @objc private func hostPresenceChanged(_ sender: NSPopUpButton) {
         let idx = sender.indexOfSelectedItem
         guard idx >= 0 && idx < HostPresence.allCases.count else { return }
@@ -391,19 +449,31 @@ final class MatrixSettingsWindowController: NSWindowController {
     }
 
     @objc private func colorChanged(_ sender: NSPopUpButton) {
-        let idx = sender.indexOfSelectedItem
-        if idx == Self.customColorPopupIndex {
+        switch sender.selectedItem?.tag {
+        case ColorMenuTag.random.rawValue:
+            // Random — pick from the presets (plus the user's custom color,
+            // if one is set) at each launch. Keep `customColor` so it stays
+            // in the pool; hide the well since it's not being edited now.
+            settings.randomColor = true
+            colorWellRow.isHidden = true
+            colorWell.deactivate()
+        case ColorMenuTag.custom.rawValue:
             // Switching to Custom — seed the color well from the previous
             // resolved color if no custom was previously set, reveal the
             // well, and open the system color panel so the user doesn't
             // have to make a second click on the well itself.
+            settings.randomColor = false
             if settings.customColor == nil {
                 settings.customColor = settings.preset.color
                 colorWell.color = settings.preset.color.nsColor
             }
             colorWellRow.isHidden = false
             colorWell.activate(true)
-        } else if idx >= 0 && idx < ColorPreset.allCases.count {
+        default:
+            // A named preset (dispatched by position).
+            let idx = sender.indexOfSelectedItem
+            guard idx >= 0 && idx < ColorPreset.allCases.count else { return }
+            settings.randomColor = false
             settings.preset = ColorPreset.allCases[idx]
             settings.customColor = nil
             colorWellRow.isHidden = true
@@ -412,11 +482,23 @@ final class MatrixSettingsWindowController: NSWindowController {
             // back to a named preset.
             colorWell.deactivate()
         }
+        updateSyncRandomCheckboxEnabled()
         postLiveSettingsChange()
     }
 
     @objc private func colorWellChanged(_ sender: NSColorWell) {
         settings.customColor = MatrixCore.RGBColor(sender.color)
+        // Coalesced: NSColorPanel drags fire this per mouse-move, and each
+        // live-settings post with a changed color rebuilds the observer's
+        // renderer + glyph atlas. One post per 100 ms keeps the preview
+        // feeling live without dozens of atlas rebuilds per second.
+        NSObject.cancelPreviousPerformRequests(withTarget: self,
+                                               selector: #selector(postCoalescedLiveSettingsChange),
+                                               object: nil)
+        perform(#selector(postCoalescedLiveSettingsChange), with: nil, afterDelay: 0.1)
+    }
+
+    @objc private func postCoalescedLiveSettingsChange() {
         postLiveSettingsChange()
     }
 
@@ -451,11 +533,20 @@ final class MatrixSettingsWindowController: NSWindowController {
             NotificationCenter.default.post(name: .matrixSettingsDidChange,
                                             object: originalSettings)
         }
+        // Same rollback for the renderer knobs — they live-preview through
+        // their own notification and are only persisted on OK.
+        if showDebugKnobs && debugSettings != originalDebugSettings {
+            NotificationCenter.default.post(name: .devDebugSettingsDidChange,
+                                            object: originalDebugSettings)
+        }
         endPresentation()
     }
 
     @objc private func okClicked(_ sender: Any) {
         onCommit(settings)
+        if showDebugKnobs {
+            debugSettings.save()
+        }
         endPresentation()
     }
 

@@ -59,13 +59,19 @@ enum SaverSettings {
             ?? "com.local.swiftmatrix.saver"
     }
 
+    /// The saver's bundle-keyed defaults — shared by every `MatrixSaverView`
+    /// instance (one per display), which is what lets them coordinate the
+    /// synced random color.
+    static var defaults: UserDefaults {
+        ScreenSaverDefaults(forModuleWithName: moduleName) ?? .standard
+    }
+
     static func load() -> MatrixSettingsModel {
-        let d = ScreenSaverDefaults(forModuleWithName: moduleName) ?? .standard
-        return MatrixSettingsModel.load(from: d)
+        MatrixSettingsModel.load(from: defaults)
     }
 
     static func save(_ model: MatrixSettingsModel) {
-        let d = ScreenSaverDefaults(forModuleWithName: moduleName) ?? .standard
+        let d = defaults
         model.save(to: d)
         d.synchronize()
     }

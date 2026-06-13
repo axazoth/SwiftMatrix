@@ -46,23 +46,71 @@ class MatrixSaverView: ScreenSaverView {
     private var sheetController: MatrixSettingsWindowController?
 
     override init?(frame: NSRect, isPreview: Bool) {
-        let settings = SaverSettings.load()
-        let r = MatrixRenderer(targetColor: settings.resolvedColor,
-                               encoding: settings.mode.encoding)
-        r.failureBoxEnabled = settings.showFailureBox
-        self.renderer = r
+        self.renderer = MatrixSaverView.makeRenderer(from: SaverSettings.load())
         super.init(frame: frame, isPreview: isPreview)
         animationTimeInterval = 1.0 / renderer.fps
     }
 
     required init?(coder: NSCoder) {
-        let settings = SaverSettings.load()
-        let r = MatrixRenderer(targetColor: settings.resolvedColor,
-                               encoding: settings.mode.encoding)
-        r.failureBoxEnabled = settings.showFailureBox
-        self.renderer = r
+        self.renderer = MatrixSaverView.makeRenderer(from: SaverSettings.load())
         super.init(coder: coder)
         animationTimeInterval = 1.0 / renderer.fps
+    }
+
+    /// Builds the renderer from persisted settings plus the renderer-tuning
+    /// knobs (Spawn Density / Fade Factor / FPS, etc.) the user can set in the
+    /// configure sheet. The saver applies them at launch the same way the dev
+    /// app does.
+    private static func makeRenderer(from settings: MatrixSettingsModel) -> MatrixRenderer {
+        let r = MatrixRenderer(targetColor: syncedLaunchColor(settings),
+                               encoding: settings.mode.encoding)
+        r.failureBoxEnabled = settings.showFailureBox
+        let dbg = DevDebugSettings.load()
+        r.spawnProbability  = dbg.spawnProbability
+        r.fadeFactor        = dbg.fadeFactor
+        r.glyphChurn        = dbg.glyphChurn
+        r.fps               = dbg.fps
+        r.boxIntervalTicks  = dbg.boxIntervalTicks
+        r.boxVisibleTicks   = dbg.boxVisibleTicks
+        return r
+    }
+
+    /// Window of time (seconds) within which sibling saver instances on other
+    /// displays are treated as part of the same activation and reuse the first
+    /// instance's rolled color. The per-display views are created near-
+    /// simultaneously when the saver starts, so a few seconds is ample; after
+    /// it lapses a fresh activation rolls a new color.
+    private static let randomSyncWindow: TimeInterval = 8
+
+    /// The launch color, coordinated across displays. With random + sync on,
+    /// the first display to start rolls a color and records it (with a
+    /// timestamp) in the shared saver defaults; other displays starting within
+    /// `randomSyncWindow` reuse it, so every screen matches. Nothing is
+    /// persisted across activations — a later start rolls fresh. Falls back to
+    /// the plain per-instance `launchColor()` when sync (or random) is off.
+    private static func syncedLaunchColor(_ settings: MatrixSettingsModel) -> MatrixCore.RGBColor {
+        guard settings.randomColor, settings.syncRandomAcrossDisplays else {
+            return settings.launchColor()
+        }
+        let defaults = SaverSettings.defaults
+        let now = Date().timeIntervalSince1970
+        let colorKey = "randomSyncColor"
+        let timeKey = "randomSyncColorAt"
+        // abs(): a future-dated stored timestamp (clock change, hand-edited
+        // defaults) would otherwise satisfy `now - t < window` forever and
+        // pin the "random" color indefinitely.
+        if abs(now - defaults.double(forKey: timeKey)) < randomSyncWindow,
+           let data = defaults.data(forKey: colorKey),
+           let color = try? JSONDecoder().decode(MatrixCore.RGBColor.self, from: data) {
+            return color.clamped()   // another display already rolled for this activation
+        }
+        let color = settings.launchColor()
+        if let data = try? JSONEncoder().encode(color) {
+            defaults.set(data, forKey: colorKey)
+            defaults.set(now, forKey: timeKey)
+            defaults.synchronize()
+        }
+        return color
     }
 
     override func draw(_ rect: NSRect) {
@@ -85,7 +133,8 @@ class MatrixSaverView: ScreenSaverView {
         // state (the saver host can re-enter the configure flow at any time).
         sheetController = MatrixSettingsWindowController(
             settings: SaverSettings.load(),
-            onCommit: { SaverSettings.save($0) })
+            onCommit: { SaverSettings.save($0) },
+            showDebugKnobs: true)
         return sheetController?.window
     }
 }

@@ -69,24 +69,30 @@ struct DevDebugSettings: Equatable {
     }
 
     static func load(from defaults: UserDefaults = .standard) -> DevDebugSettings {
+        // Every value is clamped to its slider range on the way in. These
+        // knobs feed `1.0 / fps` timer intervals and tick counters, so a
+        // corrupted or hand-edited plist (fps = 0, NaN, negative tick
+        // counts) must not be able to stall or crash the render loop. The
+        // min/max comparisons also reject NaN (clamping it to the floor).
+        func clamp<T: Comparable>(_ v: T, _ lo: T, _ hi: T) -> T { min(hi, max(lo, v)) }
         var s = DevDebugSettings()
         if defaults.object(forKey: Key.spawnProbability) != nil {
-            s.spawnProbability = defaults.double(forKey: Key.spawnProbability)
+            s.spawnProbability = clamp(defaults.double(forKey: Key.spawnProbability), 0.001, 0.20)
         }
         if defaults.object(forKey: Key.fadeFactor) != nil {
-            s.fadeFactor = CGFloat(defaults.double(forKey: Key.fadeFactor))
+            s.fadeFactor = clamp(CGFloat(defaults.double(forKey: Key.fadeFactor)), 0.70, 0.99)
         }
         if defaults.object(forKey: Key.glyphChurn) != nil {
-            s.glyphChurn = defaults.double(forKey: Key.glyphChurn)
+            s.glyphChurn = clamp(defaults.double(forKey: Key.glyphChurn), 0.0, 0.30)
         }
         if defaults.object(forKey: Key.fps) != nil {
-            s.fps = defaults.double(forKey: Key.fps)
+            s.fps = clamp(defaults.double(forKey: Key.fps), 6.0, 60.0)
         }
         if defaults.object(forKey: Key.boxIntervalTicks) != nil {
-            s.boxIntervalTicks = defaults.integer(forKey: Key.boxIntervalTicks)
+            s.boxIntervalTicks = clamp(defaults.integer(forKey: Key.boxIntervalTicks), 60, 2000)
         }
         if defaults.object(forKey: Key.boxVisibleTicks) != nil {
-            s.boxVisibleTicks = defaults.integer(forKey: Key.boxVisibleTicks)
+            s.boxVisibleTicks = clamp(defaults.integer(forKey: Key.boxVisibleTicks), 12, 300)
         }
         return s
     }
@@ -100,13 +106,6 @@ struct DevDebugSettings: Equatable {
         defaults.set(boxVisibleTicks,     forKey: Key.boxVisibleTicks)
     }
 
-    /// Removes all DevDebug.* keys so the next `load()` returns defaults.
-    static func clear(in defaults: UserDefaults = .standard) {
-        for key in [Key.spawnProbability, Key.fadeFactor, Key.glyphChurn,
-                    Key.fps, Key.boxIntervalTicks, Key.boxVisibleTicks] {
-            defaults.removeObject(forKey: key)
-        }
-    }
 }
 
 extension Notification.Name {

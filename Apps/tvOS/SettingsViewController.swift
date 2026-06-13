@@ -51,8 +51,11 @@ final class SettingsViewController: UITableViewController {
         }
     }
 
+    /// Row index in the color section for the "Random" entry, right after
+    /// the named presets.
+    private var randomColorRow: Int { ColorPreset.allCases.count }
     /// Row index in the color section that represents the "Custom…" entry.
-    private var customColorRow: Int { ColorPreset.allCases.count }
+    private var customColorRow: Int { ColorPreset.allCases.count + 1 }
 
     override func numberOfSections(in tableView: UITableView) -> Int { Section.allCases.count }
 
@@ -64,7 +67,7 @@ final class SettingsViewController: UITableViewController {
         guard let sec = Section(rawValue: section) else { return 0 }
         switch sec {
         case .mode:    return MatrixMode.allCases.count
-        case .color:   return ColorPreset.allCases.count + 1  // presets + Custom…
+        case .color:   return ColorPreset.allCases.count + 2  // presets + Random + Custom…
         case .options: return 1
         case .about:   return 1
         }
@@ -83,16 +86,19 @@ final class SettingsViewController: UITableViewController {
             cell.accessoryType = (mode == settings.mode) ? .checkmark : .none
 
         case .color:
-            if indexPath.row == customColorRow {
+            if indexPath.row == randomColorRow {
+                cell.textLabel?.text = "Random"
+                cell.accessoryType = settings.randomColor ? .checkmark : .none
+            } else if indexPath.row == customColorRow {
                 cell.textLabel?.text = "Custom…"
                 let swatch = makeSwatch(color: (settings.customColor ?? settings.preset.color).uiColor)
                 cell.accessoryView = swatch
-                cell.accessoryType = (settings.customColor != nil) ? .checkmark : .none
+                cell.accessoryType = (!settings.randomColor && settings.customColor != nil) ? .checkmark : .none
             } else {
                 let preset = ColorPreset.allCases[indexPath.row]
                 cell.textLabel?.text = preset.displayName
                 cell.accessoryView = makeSwatch(color: preset.color.uiColor)
-                let isSelected = (settings.customColor == nil) && (preset == settings.preset)
+                let isSelected = !settings.randomColor && (settings.customColor == nil) && (preset == settings.preset)
                 cell.accessoryType = isSelected ? .checkmark : .none
             }
 
@@ -114,9 +120,14 @@ final class SettingsViewController: UITableViewController {
             settings.mode = MatrixMode.allCases[indexPath.row]
             tableView.reloadSections(IndexSet(integer: Section.mode.rawValue), with: .none)
         case .color:
-            if indexPath.row == customColorRow {
+            if indexPath.row == randomColorRow {
+                settings.randomColor = true
+                tableView.reloadSections(IndexSet(integer: Section.color.rawValue), with: .none)
+            } else if indexPath.row == customColorRow {
+                settings.randomColor = false
                 pushCustomColorPicker()
             } else {
+                settings.randomColor = false
                 settings.preset = ColorPreset.allCases[indexPath.row]
                 settings.customColor = nil
                 tableView.reloadSections(IndexSet(integer: Section.color.rawValue), with: .none)

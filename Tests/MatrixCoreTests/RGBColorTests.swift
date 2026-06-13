@@ -67,4 +67,19 @@ final class RGBColorTests: XCTestCase {
         XCTAssertEqual(components[2], 0.75, accuracy: 1e-6)
         XCTAssertEqual(components[3], 0.5,  accuracy: 1e-6)
     }
+
+    func testClamped_passesUnitRangeValuesThrough() {
+        let c = RGBColor(red: 0.1, green: 0.2, blue: 0.3, alpha: 0.4)
+        XCTAssertEqual(c.clamped(), c)
+    }
+
+    func testClamped_clampsOutOfRangeComponents() {
+        let c = RGBColor(red: 2.0, green: -1.0, blue: 0.5, alpha: 1e308)
+        XCTAssertEqual(c.clamped(), RGBColor(red: 1, green: 0, blue: 0.5, alpha: 1))
+    }
+
+    func testClamped_mapsNaNToZero() {
+        let c = RGBColor(red: .nan, green: 0.5, blue: .nan, alpha: .nan)
+        XCTAssertEqual(c.clamped(), RGBColor(red: 0, green: 0.5, blue: 0, alpha: 0))
+    }
 }

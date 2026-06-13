@@ -74,6 +74,34 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         removeMenuBarIcon()
     }
 
+    /// In Dock (`.regular`) mode SwiftMatrix is a single-window utility, so
+    /// closing the rain window should quit. Without this, AppKit's default
+    /// (return `false`) strands a windowless process in the Dock — and in
+    /// Dock mode there is no recovery path, because the "Bring to Front"
+    /// item lives only on the menu-bar status item, which exists only in
+    /// `.accessory` mode. In menu-bar (`.accessory`) mode the app is meant
+    /// to persist in the background, so a window close must NOT terminate
+    /// it (recovery there is the status item). Hide paths (`NSApp.hide` /
+    /// accessory `orderOut`) don't *close* the window, so they don't trip
+    /// this. When an auxiliary window (Settings/Credits) is also open,
+    /// closing the rain isn't the last close, so the app stays up as
+    /// expected.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        return NSApp.activationPolicy() == .regular
+    }
+
+    /// Reopen (Dock-icon click, or relaunch while already running) with no
+    /// visible windows: bring the rain window back rather than sitting idle
+    /// as a windowless process. Belt-and-suspenders alongside the quit-on-
+    /// last-close above — covers the hidden-then-reopen case.
+    func applicationShouldHandleReopen(_ sender: NSApplication,
+                                       hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            bringRainWindowForward()
+        }
+        return true
+    }
+
     // MARK: - macOS host-level settings (dock icon, menu bar icon)
 
     @objc private func settingsDidChange(_ note: Notification) {
@@ -288,14 +316,10 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Show the renderer-tuning sliders only in DEBUG builds of the dev
-        // app — see Apps/macOSShared/DevDebugSettings.swift for the removal
-        // recipe once the experiment is done.
-        #if DEBUG
+        // Renderer-tuning sliders (Spawn Density / Fade Factor / FPS) are a
+        // real, shipped setting now — shown in every build of both the dev
+        // app and the saver's configure sheet.
         let showDebugKnobs = true
-        #else
-        let showDebugKnobs = false
-        #endif
 
         // Recreate per fresh show so the window always reflects current
         // persisted state (the user may have edited defaults from elsewhere

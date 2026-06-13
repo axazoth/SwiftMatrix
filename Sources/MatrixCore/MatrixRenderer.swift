@@ -113,16 +113,29 @@ public final class MatrixRenderer {
     /// the macOS .saver gets ticks from `ScreenSaverView.animateOneFrame`.
     public func startTicking(onTick: @escaping () -> Void) {
         timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
+        let t = Timer.scheduledTimer(withTimeInterval: 1.0 / fps, repeats: true) { [weak self] _ in
             self?.tickOnce()
             onTick()
         }
+        // A zero-tolerance repeating timer defeats kernel timer coalescing;
+        // Apple's energy guidance recommends ≥10%. A fifth of a frame is
+        // imperceptible for rain and lets wakeups batch with other work.
+        t.tolerance = (1.0 / fps) * 0.2
+        timer = t
     }
 
     /// Stops the timer started by `startTicking(onTick:)`. Idempotent.
     public func stop() {
         timer?.invalidate()
         timer = nil
+    }
+
+    /// Backstop: the run loop retains a scheduled Timer, so a renderer
+    /// released without `stop()` would otherwise leave an orphaned repeating
+    /// timer firing forever. Every host currently calls `stop()` first; this
+    /// guards the public API against a forgotten call.
+    deinit {
+        timer?.invalidate()
     }
 
     /// Advances the model one tick and updates the SYSTEM FAILURE box state.

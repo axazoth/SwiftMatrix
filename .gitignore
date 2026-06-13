@@ -149,9 +149,14 @@ fastlane/Appfile
 fastlane/.env*
 
 # Internal dev artifacts — kept on disk locally, not part of the public source tree.
+# Policy (2026-06-10): public ships critical files only — source, tests,
+# build config, LICENSE/THIRD_PARTY_NOTICES, README. No planning docs,
+# developer docs, or working context.
 /APP_STORE_CHECKLIST.md
 /TODO.md
 /ROADMAP.md
 /icon-candidates/
 /CLAUDE.md
-/docs/project-tracking.md
+/scripts/
+/docs/
+/ARCHITECTURE.md

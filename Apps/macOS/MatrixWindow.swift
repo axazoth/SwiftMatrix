@@ -27,4 +27,13 @@ final class MatrixWindow: NSWindow {
         if allowsFullScreenFrame { return frameRect }
         return super.constrainFrameRect(frameRect, to: screen)
     }
+
+    // Borderless windows return false here by default, which is what makes
+    // Desktop Mode freeze the menu bar: the app stays active but its only
+    // window (now `.borderless`) can't be key/main, so the active app's menu
+    // bar has no responder and stops tracking. Allowing key/main even when
+    // borderless keeps a valid responder around. Titled windows could become
+    // key anyway, so this is a no-op outside Desktop Mode.
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { true }
 }

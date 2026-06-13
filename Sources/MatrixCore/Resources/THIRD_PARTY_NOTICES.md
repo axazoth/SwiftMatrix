@@ -1,5 +1,9 @@
 # Third-Party Notices
 
+SwiftMatrix is Copyright © 2026 Steven Berstler <axazoth@gmail.com>, and is
+distributed under the BSD 3-Clause License (see `LICENSE` at the repository
+root).
+
 SwiftMatrix incorporates code and assets from the following third-party projects.
 Their original license notices are reproduced below.
 
@@ -51,8 +55,9 @@ The glyph-atlas indexing and recoloring logic in `Sources/MatrixCore/GlyphAtlas.
 is adapted from `xmatrix.c` in xscreensaver by Jamie Zawinski. The copyright
 line below is reproduced verbatim from the upstream source at
 `hacks/xmatrix.c` (Zygo/xscreensaver read-only GitHub mirror, master, retrieved
-2026-05-15). xscreensaver is distributed under the following permissive
-(MIT-style) license:
+2026-05-15; re-verified 2026-05-16 against a local xscreensaver checkout —
+year range matches the upstream header exactly). xscreensaver is distributed
+under the following permissive (MIT-style) license:
 
 ```
 xscreensaver, Copyright (c) 1999-2018 Jamie Zawinski <jwz@jwz.org>

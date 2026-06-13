@@ -25,6 +25,13 @@ final class AcknowledgementsTests: XCTestCase {
         XCTAssertFalse(Acknowledgements.text.hasPrefix("Third-party notices unavailable"))
     }
 
+    func testText_includesOwnCopyright() {
+        // The acknowledgements surface is the user-visible home of the
+        // project's own copyright line, not just the third-party ones.
+        XCTAssertTrue(Acknowledgements.text.contains("© 2026 Steven Berstler"),
+                      "Bundled NOTICES is missing the SwiftMatrix copyright line")
+    }
+
     func testText_mentionsGauchoBSD() {
         // BSD-3 clause 1 requires the copyright notice be visible. The bundled
         // notices include the full BSD block from upstream Gaucho.

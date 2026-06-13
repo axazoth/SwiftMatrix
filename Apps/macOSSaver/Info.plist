@@ -17,7 +17,7 @@
 	<key>CFBundleVersion</key>
 	<string>1</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>Includes BSD-3-Clause and MIT-style third-party code. See THIRD_PARTY_NOTICES.</string>
+	<string>© 2026 Steven Berstler. Includes BSD-3-Clause and MIT-style third-party code — see THIRD_PARTY_NOTICES.</string>
 	<key>NSPrincipalClass</key>
 	<string>MatrixSaverView</string>
 </dict>

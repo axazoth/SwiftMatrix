@@ -47,4 +47,14 @@ public struct RGBColor: Equatable, Sendable, Codable {
     public var cgColor: CGColor {
         CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)
     }
+
+    /// Returns a copy with every component clamped to `[0, 1]`. Apply at
+    /// persistence boundaries (UserDefaults / ScreenSaverDefaults decode)
+    /// where the data can't be trusted to uphold the unit-range invariant.
+    /// NaN components clamp to 0 (the comparison rejects them).
+    public func clamped() -> RGBColor {
+        func unit(_ v: CGFloat) -> CGFloat { min(1, max(0, v)) }
+        return RGBColor(red: unit(red), green: unit(green),
+                        blue: unit(blue), alpha: unit(alpha))
+    }
 }
