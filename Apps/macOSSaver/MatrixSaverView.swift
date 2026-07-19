@@ -42,7 +42,7 @@ import MatrixCore
 /// under its bare name (otherwise Swift's module-mangled name would be needed).
 @objc(MatrixSaverView)
 class MatrixSaverView: ScreenSaverView {
-    private let renderer: MatrixRenderer
+    private var renderer: MatrixRenderer
     private var sheetController: MatrixSettingsWindowController?
 
     override init?(frame: NSRect, isPreview: Bool) {
@@ -118,6 +118,18 @@ class MatrixSaverView: ScreenSaverView {
         renderer.ensureSized(for: bounds)
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         renderer.render(in: ctx, bounds: bounds)
+    }
+
+    override func startAnimation() {
+        super.startAnimation()
+        guard !isPreview else { return }
+        // Re-roll the color for THIS activation (NO heartbeat). syncedLaunchColor
+        // rolls fresh when the shared timestamp is stale (> randomSyncWindow) and
+        // reuses within it, so sibling displays at the same activation still match.
+        renderer = MatrixSaverView.makeRenderer(from: SaverSettings.load())
+        animationTimeInterval = 1.0 / renderer.fps
+        renderer.ensureSized(for: bounds)
+        setNeedsDisplay(bounds)
     }
 
     /// ScreenSaverView's own animation tick — fires every animationTimeInterval.

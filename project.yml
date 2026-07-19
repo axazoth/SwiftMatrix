@@ -173,6 +173,29 @@ targets:
         PRODUCT_MODULE_NAME: SwiftMatrixSaver
         WRAPPER_EXTENSION: saver
         SKIP_INSTALL: YES
+    postBuildScripts:
+      - name: Stamp unique CFBundleVersion
+        # legacyScreenSaver caches the loaded .saver by bundle identity, and a
+        # static CFBundleVersion (the default "1") makes every rebuild look like
+        # the same bundle — so reinstalls don't take without a reboot/re-select.
+        # Stamp a fresh, monotonically increasing build number (UTC timestamp)
+        # into the built Info.plist so each build is a distinct version macOS
+        # cannot cache-collide.
+        #
+        # The product Info.plist is listed as an input so the build system
+        # schedules this AFTER its ProcessInfoPlistFile step — otherwise that
+        # step reprocesses the source plist (CFBundleVersion=1) after this
+        # script and clobbers the stamp. basedOnDependencyAnalysis runs it every
+        # build regardless of the (intentionally non-deterministic) timestamp.
+        basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          set -e
+          PLIST="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+          BUILD_ID="$(date -u +%Y%m%d%H%M%S)"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_ID}" "${PLIST}" \
+            || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string ${BUILD_ID}" "${PLIST}"
 
   # ─────────────────────────────────────────────────────────────────────────
   # iOS / iPadOS app (universal). Uses MatrixCore + UIKitShared.
