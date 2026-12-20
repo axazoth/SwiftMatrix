@@ -56,7 +56,7 @@ enum SaverSettings {
     /// `Bundle(for:)` against any class defined in this bundle.
     static var moduleName: String {
         Bundle(for: MatrixSaverView.self).bundleIdentifier
-            ?? "com.local.swiftmatrix.saver"
+            ?? "dev.axazoth.swiftmatrix.saver"
     }
 
     /// The saver's bundle-keyed defaults — shared by every `MatrixSaverView`
