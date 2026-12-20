@@ -216,7 +216,15 @@ targets:
         UILaunchStoryboardName: LaunchScreen
         UIStatusBarHidden: true
         UIViewControllerBasedStatusBarAppearance: true
-        UIRequiresFullScreen: true
+        # iPad multitasking (Split View, Stage Manager, iPadOS 26 windowing):
+        # no UIRequiresFullScreen (deprecated in the iOS 26 SDK), and all four
+        # iPad orientations — App Store validation rejects a multitasking iPad
+        # app that omits any of them.
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         ITSAppUsesNonExemptEncryption: false
         # UIApplicationSceneManifest is REQUIRED for SceneDelegate to be
         # instantiated. Without it the app launches into an empty default
