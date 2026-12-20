@@ -1,0 +1,17 @@
+// Signing.xcconfig — project-level code-signing settings.
+//
+// Copyright © 2026 Steven Berstler <axazoth@gmail.com>. (BSD 3-Clause)
+// See LICENSE and THIRD_PARTY_NOTICES.md at the repository root.
+//
+// The development team is machine-local and is never committed. To sign
+// builds, create Config/Signing.xcconfig.local (gitignored) containing:
+//
+//     DEVELOPMENT_TEAM = <your 10-character Team ID>
+//
+// then re-run `xcodegen generate`. Without that file DEVELOPMENT_TEAM stays
+// empty and builds are signed to run locally.
+//
+// Don't set DEVELOPMENT_TEAM in project.yml: project-level build settings
+// override this file.
+
+#include? "Signing.xcconfig.local"

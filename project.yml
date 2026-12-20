@@ -5,7 +5,7 @@
 
 name: SwiftMatrix
 options:
-  bundleIdPrefix: com.local.swiftmatrix
+  bundleIdPrefix: dev.axazoth.swiftmatrix
   deploymentTarget:
     macOS: "12.0"
     iOS:   "15.0"
@@ -26,19 +26,31 @@ settings:
     # what gets a Developer ID + notarization for distribution.
     SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
     GCC_TREAT_WARNINGS_AS_ERRORS: NO
-    # Code signing left to user — flip to Manual once a Team ID is set in Xcode.
+    # Automatic signing. DEVELOPMENT_TEAM is deliberately NOT set here: it
+    # comes from the gitignored Config/Signing.xcconfig.local via
+    # Config/Signing.xcconfig (see `configFiles:` below). A value here would
+    # override the xcconfig.
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: ""
-    # Reverse-DNS prefix used by every target's PRODUCT_BUNDLE_IDENTIFIER.
-    # Replace this single value with your real prefix during Phase 4 (Apple
-    # Developer Program enrollment) — `com.local.swiftmatrix` will be
-    # rejected by App Store Connect because it isn't a domain you own.
-    BUNDLE_ID_PREFIX: com.local.swiftmatrix
+    # Reverse-DNS base used by every target's PRODUCT_BUNDLE_IDENTIFIER.
+    # Bundle IDs are permanent once a build is uploaded to App Store
+    # Connect — don't change this value after the first upload.
+    BUNDLE_ID_PREFIX: dev.axazoth.swiftmatrix
   configs:
     Debug:
       ENABLE_HARDENED_RUNTIME: NO
     Release:
       ENABLE_HARDENED_RUNTIME: YES
+      # Strip every Release build, not only archives. An unstripped binary
+      # records the absolute path of each source and object file, home folder
+      # included, and a plain Release build (e.g. a standalone .saver) could
+      # otherwise be handed out with them.
+      DEPLOYMENT_POSTPROCESSING: YES
+
+# Project-level xcconfig for signing; it optionally includes the machine-local
+# Config/Signing.xcconfig.local that holds DEVELOPMENT_TEAM.
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
 
 packages:
   MatrixCore:
@@ -244,7 +256,9 @@ targets:
       path: Apps/iOS/SwiftMatrix-iOS.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).ios
+        # Same bundle ID as the macOS and tvOS apps: one App Store Connect
+        # record for all three platforms (Universal Purchase).
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX)
         PRODUCT_NAME: SwiftMatrix
         TARGETED_DEVICE_FAMILY: "1,2"   # iPhone + iPad
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -285,7 +299,8 @@ targets:
       path: Apps/tvOS/SwiftMatrix-tvOS.entitlements
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX).tvos
+        # Shared with macOS and iOS — see the iOS target.
+        PRODUCT_BUNDLE_IDENTIFIER: $(BUNDLE_ID_PREFIX)
         PRODUCT_NAME: SwiftMatrix
         TARGETED_DEVICE_FAMILY: "3"      # tvOS
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
