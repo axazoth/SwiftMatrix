@@ -64,9 +64,6 @@ SwiftMatrix.xcodeproj/
 .TemporaryItems
 Icon?
 
-# Local AI assistant / Claude Code session state.
-.claude/
-
 # Ad-hoc screenshots captured during dev (e.g. simulator smoke tests).
 # Test fixtures that need to be checked in should live under a dedicated
 # fixtures/ directory, not at the repo root.
@@ -137,7 +134,7 @@ __pycache__/
 coverage/
 *.lcov
 
-# Editor / IDE state (Claude session state is handled above via .claude/)
+# Editor / IDE state
 .idea/
 .vscode/
 *.swp
@@ -147,16 +144,3 @@ coverage/
 # Fastlane local config (if added later)
 fastlane/Appfile
 fastlane/.env*
-
-# Internal dev artifacts — kept on disk locally, not part of the public source tree.
-# Policy (2026-06-10): public ships critical files only — source, tests,
-# build config, LICENSE/THIRD_PARTY_NOTICES, README. No planning docs,
-# developer docs, or working context.
-/APP_STORE_CHECKLIST.md
-/TODO.md
-/ROADMAP.md
-/icon-candidates/
-/CLAUDE.md
-/scripts/
-/docs/
-/ARCHITECTURE.md

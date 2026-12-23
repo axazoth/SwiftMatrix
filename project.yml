@@ -240,7 +240,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         # UIApplicationSceneManifest is REQUIRED for SceneDelegate to be
         # instantiated. Without it the app launches into an empty default
-        # window (black screen). See docs/platform-gotchas.md.
+        # window (black screen).
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
@@ -286,7 +286,7 @@ targets:
           - arm64
         # UIApplicationSceneManifest is REQUIRED for SceneDelegate to be
         # instantiated. Without it the app launches into an empty default
-        # window (black screen). See docs/platform-gotchas.md.
+        # window (black screen).
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
           UISceneConfigurations:
